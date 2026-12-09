@@ -1,0 +1,34 @@
+name: tts-uji
+on: workflow_dispatch
+jobs:
+  fish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Info mesin
+        run: nproc; free -g; df -h /
+      - name: Install fish-speech
+        run: |
+          git clone --depth 1 https://github.com/fishaudio/fish-speech.git
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -e fish-speech || pip install -q loguru pyrootutils descript-audio-codec descript-audiotools vector-quantize-pytorch hydra-core omegaconf einops soundfile
+      - name: Unduh model Fish s2-pro
+        run: pip install -q "huggingface_hub[cli]" && hf download fishaudio/s2-pro --local-dir checkpoints/s2-pro
+      - name: Reference Indonesia
+        run: |
+          pip install -q edge-tts
+          edge-tts --voice id-ID-GadisNeural --text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --write-media ref.mp3
+          ffmpeg -y -i ref.mp3 -ar 44100 ref.wav
+      - name: Pipeline Fish resmi CPU
+        run: |
+          cd fish-speech
+          PYTHONPATH=. python fish_speech/models/dac/inference.py -i ../ref.wav --checkpoint-path ../checkpoints/s2-pro/codec.pth
+          ls -la
+          PYTHONPATH=. python fish_speech/models/text2semantic/inference.py --checkpoint-path ../checkpoints/s2-pro --device cpu --no-compile --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --prompt-text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --prompt-tokens fake.npy --temperature 0.7 --top-p 0.7 --top-k 30 --chunk-length 200
+          PYTHONPATH=. python fish_speech/models/dac/inference.py -i codes_0.npy --checkpoint-path ../checkpoints/s2-pro/codec.pth
+          ls -la *.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fish-hasil
+          path: fish-speech/*.wav
