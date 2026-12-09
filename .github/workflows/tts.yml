@@ -11,7 +11,7 @@ jobs:
       - name: Install fish-speech
         run: |
           git clone --depth 1 https://github.com/fishaudio/fish-speech.git
-          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           pip install -q -e fish-speech || pip install -q loguru pyrootutils descript-audio-codec descript-audiotools vector-quantize-pytorch hydra-core omegaconf einops soundfile
       - name: Unduh model Fish s2-pro
         run: pip install -q "huggingface_hub[cli]" && hf download fishaudio/s2-pro --local-dir checkpoints/s2-pro
