@@ -18,7 +18,7 @@ jobs:
           ffmpeg -y -i ref.mp3 -ar 24000 -ac 1 ref.wav
       - name: Fish s2.cpp GGUF
         run: |
-          git clone --depth 1 https://github.com/rodrigomatta/s2.cpp.git
+          git clone --depth 1 --recurse-submodules https://github.com/rodrigomatta/s2.cpp.git
           cd s2.cpp
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j $(nproc)
