@@ -9,27 +9,39 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Info mesin
-        run: nproc; free -g; df -h /
-      - name: Install fish-speech
+      - name: Bersih-bersih disk
         run: |
+          df -h /; free -g; nproc; grep -o 'avx512_bf16\|amx_bf16' /proc/cpuinfo | sort -u || true
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc ~/.ghcup
+          docker system prune -af || true
+          df -h /
+      - name: Install fish-speech CPU resmi
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq portaudio19-dev libsox-dev ffmpeg
           git clone --depth 1 https://github.com/fishaudio/fish-speech.git
-          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-          pip install -q -e fish-speech; pip install -q natsort loguru pyrootutils descript-audio-codec descript-audiotools vector-quantize-pytorch hydra-core omegaconf einops soundfile
+          pip install -q uv
+          cd fish-speech && uv sync --python 3.12 --extra cpu --no-cache
       - name: Unduh model Fish s2-pro
-        run: pip install -q "huggingface_hub[cli]" && hf download fishaudio/s2-pro --local-dir checkpoints/s2-pro
+        run: |
+          pip install -q --no-cache-dir "huggingface_hub[cli]"
+          hf download fishaudio/s2-pro --local-dir checkpoints/s2-pro
+          python3 -c "import json; p='checkpoints/s2-pro/config.json'; d=json.load(open(p)); d['text_config']['max_seq_len']=4096; json.dump(d, open(p,'w'))"
+          df -h /
       - name: Reference Indonesia
         run: |
-          pip install -q edge-tts && sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q --no-cache-dir edge-tts
           edge-tts --voice id-ID-GadisNeural --text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --write-media ref.mp3
           ffmpeg -y -i ref.mp3 -ar 44100 ref.wav
       - name: Pipeline Fish resmi CPU
+        env:
+          OMP_NUM_THREADS: '4'
+          MKL_NUM_THREADS: '4'
         run: |
           cd fish-speech
-          PYTHONPATH=. python fish_speech/models/dac/inference.py -i ../ref.wav --checkpoint-path ../checkpoints/s2-pro/codec.pth
+          uv run python fish_speech/models/dac/inference.py -i ../ref.wav --checkpoint-path ../checkpoints/s2-pro/codec.pth --device cpu
           ls -la
-          PYTHONPATH=. python fish_speech/models/text2semantic/inference.py --checkpoint-path ../checkpoints/s2-pro --device cpu --no-compile --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --prompt-text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --prompt-tokens fake.npy --temperature 0.7 --top-p 0.7 --top-k 30 --chunk-length 200
-          PYTHONPATH=. python fish_speech/models/dac/inference.py -i codes_0.npy --checkpoint-path ../checkpoints/s2-pro/codec.pth
+          uv run python fish_speech/models/text2semantic/inference.py --checkpoint-path ../checkpoints/s2-pro --device cpu --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --prompt-text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --prompt-tokens fake.npy
+          uv run python fish_speech/models/dac/inference.py -i codes_0.npy --checkpoint-path ../checkpoints/s2-pro/codec.pth --device cpu
           ls -la *.wav
       - uses: actions/upload-artifact@v4
         with:
