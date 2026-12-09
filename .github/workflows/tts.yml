@@ -1,49 +1,47 @@
 name: tts-uji
 on: workflow_dispatch
 jobs:
-  fish:
+  gguf:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Bersih-bersih disk
         run: |
-          df -h /; free -g; nproc; grep -o 'avx512_bf16\|amx_bf16' /proc/cpuinfo | sort -u || true
+          df -h /; free -g; nproc
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc ~/.ghcup
-          docker system prune -af || true
-          df -h /
-      - name: Install fish-speech CPU resmi
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq portaudio19-dev libsox-dev ffmpeg
-          git clone --depth 1 https://github.com/fishaudio/fish-speech.git
-          pip install -q uv
-          cd fish-speech && uv sync --python 3.12 --extra cpu --no-cache
-      - name: Unduh model Fish s2-pro
-        run: |
-          pip install -q --no-cache-dir "huggingface_hub[cli]"
-          hf download fishaudio/s2-pro --local-dir checkpoints/s2-pro
-          python3 -c "import json; p='checkpoints/s2-pro/config.json'; d=json.load(open(p)); d['text_config']['max_seq_len']=4096; json.dump(d, open(p,'w'))"
-          df -h /
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential cmake ffmpeg
       - name: Reference Indonesia
         run: |
           pip install -q --no-cache-dir edge-tts
           edge-tts --voice id-ID-GadisNeural --text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --write-media ref.mp3
-          ffmpeg -y -i ref.mp3 -ar 44100 ref.wav
-      - name: Pipeline Fish resmi CPU
-        env:
-          OMP_NUM_THREADS: '4'
-          MKL_NUM_THREADS: '4'
+          ffmpeg -y -i ref.mp3 -ar 24000 -ac 1 ref.wav
+      - name: Fish s2.cpp GGUF
         run: |
-          cd fish-speech
-          uv run python fish_speech/models/dac/inference.py -i ../ref.wav --checkpoint-path ../checkpoints/s2-pro/codec.pth --device cpu
-          ls -la
-          uv run python fish_speech/models/text2semantic/inference.py --checkpoint-path ../checkpoints/s2-pro --device cpu --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --prompt-text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --prompt-tokens fake.npy
-          uv run python fish_speech/models/dac/inference.py -i codes_0.npy --checkpoint-path ../checkpoints/s2-pro/codec.pth --device cpu
-          ls -la *.wav
+          git clone --depth 1 https://github.com/rodrigomatta/s2.cpp.git
+          cd s2.cpp
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j $(nproc)
+          ls build
+          curl -L -o s2-pro-q6_k.gguf "https://huggingface.co/rodrigomt/s2-pro-gguf/resolve/main/s2-pro-q6_k.gguf"
+          curl -L -o tokenizer.json "https://huggingface.co/rodrigomt/s2-pro-gguf/resolve/main/tokenizer.json"
+          ls -lh
+          ./build/s2 --help || true
+          ./build/s2 --model s2-pro-q6_k.gguf --tokenizer tokenizer.json --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --codec-cpu --output ../fish-gguf.wav || ./build/s2 --model s2-pro-q6_k.gguf --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --output ../fish-gguf.wav
+          cd .. && ls -lh *.wav
+          rm -rf s2.cpp
+      - name: Higgs audio.cpp GGUF
+        run: |
+          git clone --depth 1 --recurse-submodules https://github.com/0xShug0/audio.cpp.git
+          cd audio.cpp
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target audiocpp_cli -j $(nproc)
+          curl -L -o higgs-q8.gguf "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf"
+          ls -lh
+          ./build/bin/audiocpp_cli --task clon --family higgs_audio_tts --model higgs-q8.gguf --backend cpu --threads 4 --text "Halo, terima kasih sudah menghubungi BRATASENA JAYA ABADI. Untuk cuci kanal, kami sarankan PC lima puluh lima, biayanya tiga ratus tujuh puluh lima ribu rupiah per jam, sudah termasuk operator dan bahan bakar." --voice-ref ../ref.wav --reference-text "Selamat pagi, kami dari tim layanan pelanggan. Alat berat kami siap membantu pekerjaan proyek Anda dengan operator berpengalaman dan bahan bakar termasuk. Silakan hubungi kami untuk informasi harga dan ketersediaan unit hari ini." --temperature 0.8 --top-k 30 --top-p 0.8 --out ../higgs-gguf.wav --metrics
+          cd .. && ls -lh *.wav
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: fish-hasil
-          path: fish-speech/*.wav
+          name: tts-gguf-hasil
+          path: "*.wav"
